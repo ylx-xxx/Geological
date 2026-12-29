@@ -1,0 +1,74 @@
+{
+  "frozen_at_utc": "2026-12-29T19:05:24.791532+00:00",
+  "selection_rule": "ema_best.pt (lowest 3-seed validation variance, locked prior to any test evaluation)",
+  "models": {
+    "best_dual": {
+      "2026": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/exp3b_dual_perturb02_auxcos_s2026/ema_best.pt",
+        "sha256": "8acbfb06c6f0958813453220bc7bd54eaf503c6fa5739cf24f38ae35ebfe9f29",
+        "adapter": "dual"
+      },
+      "2027": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/best_dual_s2027/ema_best.pt",
+        "sha256": "2f075a144abef98261555890475f86719478fbd2311cb842aa87ea9742848ed1",
+        "adapter": "dual"
+      },
+      "2028": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/best_dual_s2028/ema_best.pt",
+        "sha256": "7a00ab25fa5265e42c8fcce3233681d1fb6937c3ab9dafd73b4c9031f4701255",
+        "adapter": "dual"
+      }
+    },
+    "deeplabv3p_r50_s2_n2": {
+      "2026": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/deeplabv3p_r50_f14_s2_n2_s2026/ema_best.pt",
+        "sha256": "93e4a1884038c58640f6c8cadc8cf96042423ebd7110da81e8260f63386effd1",
+        "adapter": "deeplabv3p_r50"
+      },
+      "2027": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/deeplabv3p_r50_f14_s2_n2_s2027/ema_best.pt",
+        "sha256": "c5800fb0b0353be6ea0fd1e90b3bf7759d0c5964ded0e9b7655e30d0c98e1c2d",
+        "adapter": "deeplabv3p_r50"
+      },
+      "2028": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/deeplabv3p_r50_f14_s2_n2_s2028/ema_best.pt",
+        "sha256": "9543bb3a4b23430c685416e60aded6b8757e8c2462498ca44510444a1f5e2c01",
+        "adapter": "deeplabv3p_r50"
+      }
+    },
+    "ms12_s2_n0": {
+      "2026": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/ms12_swin_s2_n0_s2026/ema_best.pt",
+        "sha256": "cead0d28ff9cd2d399750061730c2ed6af2a7cfc7490e69d3b0a17e1698e1349",
+        "adapter": "none"
+      },
+      "2027": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/ms12_swin_s2_n0_s2027/ema_best.pt",
+        "sha256": "326f7f48838052eff386d646751c32c8e92cd80d141068fd525ac3a17a72f290",
+        "adapter": "none"
+      },
+      "2028": {
+        "path": "/autodl-fs/data/l4s_dual_exp_runs/ms12_swin_s2_n0_s2028/ema_best.pt",
+        "sha256": "c2e68929df81f193ae2d9176c90ed0e7946ca7e1ada51aac2cd3e9930e3bff2a",
+        "adapter": "none"
+      }
+    },
+    "hist_full14_s2_n2": {
+      "2026": {
+        "path": "/root/autodl-tmp/grsl_work_20261103/q1_norm_stage1_v1/runs/F14-L-S2-N2-2026/best.pt",
+        "sha256": "403fa5b8409b7617645c2f90ab009a19d1e76a170a9a575a103764939499c8c9",
+        "adapter": "none"
+      },
+      "2027": {
+        "path": "/root/autodl-tmp/grsl_work_20261103/q1_norm_stage1_v1/runs/F14-L-S2-N2-2027/best.pt",
+        "sha256": "34f8aeaea5943824f846762ea448c524693e798b1faef4414e3845b4a6c54165",
+        "adapter": "none"
+      },
+      "2028": {
+        "path": "/root/autodl-tmp/grsl_work_20261103/q1_norm_stage1_v1/runs/F14-L-S2-N2-2028/best.pt",
+        "sha256": "f2dd415424a2c5da2ce1bcabeb04de0ab6c09356529913639f2be646955b30ad",
+        "adapter": "none"
+      }
+    }
+  }
+}

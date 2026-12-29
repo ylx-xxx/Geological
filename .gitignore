@@ -20,3 +20,9 @@ paper_draft/
 *.log
 *.out
 *.synctex.gz
+
+# Added for dual_tri_202612 experiments
+*.h5
+*.npz
+events.out.tfevents*
+
