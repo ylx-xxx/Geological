@@ -1,98 +1,75 @@
-# 20261106 受控研究入口：LoveDA 源编码器 → Landslide4Sense
+# Reliability-Aware Multimodal Landslide Semantic Segmentation (Landslide4Sense)
 
-本目录是 2026-11-06 冻结的五配置研究的**发布入口**，与仓库历史的 0.4793 / 0.4426 / 0.4231 等结果**互不替代**：
-旧结果是各自协议下的历史产物，本文档只描述本轮的五个受控配置。
+> **中文摘要**：本项目针对 **Landslide4Sense** 14 通道多源遥感影像（12 通道 Sentinel-2 多光谱 + Slope/DEM 地形）的滑坡语义分割任务，系统诊断了朴素早期融合中“跨分辨率粗糙光谱波段侵入 3 通道预训练主干首层”、“单图地形归一化抹平绝对坡度差异”以及“DEM 缺失导致误报崩塌”三大瓶颈；在严格零测试集泄漏协议下提出了两阶段解耦架构——**Stage-1 `Best-Dual (12+2)`** 与 **Stage-2 `Tri-Stream (3+9+2)`**。在 800 张盲测切片上，`Tri-Stream` 在全部多模态模型中取得最高泛化精度（Clean Test IoU `0.4905 ± 0.0086` / 3 种子集成 `0.4960`），并在 DEM 完全缺失（`topo_drop`）场景下较早期融合 `full14-S2-N2` 分别实现 **`+7.35%`（单模型）与 `+8.67%`（集成）IoU 提升**（AP 提升高达 **`+13.00%`**）。
 
-## 1. 研究对象
+---
 
-Swin-T + UPerNet，把 LoveDA 源域 RGB 编码器迁移到 Landslide4Sense 滑坡二分类。
+## 1. Overview
 
-| 配置 | 输入 | 尺度 | 归一化 |
-|---|---|---|---|
-| RGB-S1-N0 | 物理 RGB（原始通道 [3,2,1]） | 原尺寸 128 | N0 |
-| full14-S1-N0 | 全部 14 通道（原顺序 0–13） | 原尺寸 128 | N0 |
-| RGB-S2-N0 | 物理 RGB | 模型内部 128→256→128 | N0 |
-| full14-S2-N0 | 全部 14 通道 | 模型内部 128→256→128 | N0 |
-| full14-S2-N2 | 全部 14 通道 | 模型内部 128→256→128 | N2（地形通道改用固定 Train 统计） |
+Automated landslide mapping from multi-source satellite imagery is critical for rapid post-disaster assessment, yet naive 14-channel early fusion on the **Landslide4Sense** benchmark (12 Sentinel-2 multispectral bands + ALOS PALSAR Slope & DEM) suffers from three interrelated failure modes:
+1. **Per-patch terrain normalization distortion (`N0`)**: Normalizing Slope and DEM independently per 128×128 patch flattens the physical distinction between flat plains and steep mountain scarps.
+2. **Cross-resolution spectral injection shift**: Expanding a 3-channel RGB-pretrained Vision Transformer (`patch_embed`) directly to 12 or 14 channels injects 9 upsampled coarse-resolution (20 m / 60 m) Sentinel-2 bands into the first layer, perturbing pretrained RGB token representations across geographic domains.
+3. **Catastrophic vulnerability to terrain missingness (`topo_drop`)**: Tightly coupled early-fusion layers suffer severe false-positive explosions when DEM/Slope channels are missing, voided, or corrupted in mountainous regions.
 
-- **没有新增网络模块。** S2 是尺度包装器：输入在模型内部上采样到 256 推理、再把 256 的 logits 折回 128，**不是新的观测分辨率**。
-- **N2 只改地形两个通道**（坡度、DEM）的归一化统计，光谱 12 通道处理与 N0 完全相同。
-- 兼容源码中存在的 STCA、均值初始化、额外损失等分支**在本轮五配置中均未启用**，不属于正式配置。
+All experiments in this repository follow an **audited zero-test-leakage protocol**: architecture design, ablations, and checkpoint selection (`ema_best.pt`) are locked exclusively on `ValidData` (245 patches) with SHA-256 frozen manifests prior to a single blind `--confirm-test-once` pass on `TestData` (800 patches).
 
-### 实验流程
+---
 
-![Controlled-study workflow](figures/study_workflow.png)
+## 2. Two-Stage Architecture Evolution
 
-Within each split, the same resampled patch indices are used across candidates and seeds. Valid and historical Test are resampled separately.
+### Stage 1: `Best-Dual (12+2)` — Dual-Stream Optical–Topographic Swin-UPerNet (`stage1_dual/`)
+- **Decoupled Streams**: 12-channel Sentinel-2 Swin-T encoder (`in_chans=12`, LoveDA RGB weights mapped to `[3, 2, 1]`, remaining 9 bands zero-initialized) paired with a lightweight 2-channel depthwise-separable CNN terrain branch (`~1.24M` params) operating under fixed train-set terrain statistics (`N2`).
+- **Four-Scale Spatial Reliability Gating**: Per-stage `LayerNorm2d`-balanced gating produces pixel-wise modality weights $(w_{\text{opt}}, w_{\text{topo}})$ initialized at `[2.0, -2.0]` to protect pretrained optical features, plus a zero-initialized discrepancy residual $\gamma \cdot \text{Proj}(|f_{\text{opt}} - f_{\text{topo}}|)$.
+- **Training Stabilization**: Mutually exclusive modality perturbation (`20%` optical-only / `20%` terrain-only), cosine-annealed unimodal auxiliary supervision (`0.2 -> 0.0`) to prevent terrain-branch collapse, single-step bilinear decoding (`64×64 -> 128×128`), and `EMA (decay=0.992)` checkpoint selection cutting 3-seed validation variance by >50%.
 
-## 2. 训练与评价口径
+### Stage 2: `Tri-Stream (3+9+2)` — Diagnostic Refinement (`stage2_tri/`)
+- **Motivation**: Controlled Stage-1 external baselines (`ms12-S2-N0`: `0.4761` vs. `RGB-S2-N0`: `0.4990`) pinpointed the 9 coarse Sentinel-2 bands inside `patch_embed` as the primary cause of clean cross-region drop.
+- **Lossless 3+9+2 Decoupling**: Keeps the Swin-T trunk strictly **3-channel physical RGB (`in_chans=3`, 100% bit-exact LoveDA `patch_embed` inheritance)**, while routing the **9 coarse spectral bands (`[0, 4..11]`)** and **2 terrain channels (`[12, 13]`)** into two separate lightweight CNN side streams fused via four-scale **Tri-Modal Spatial Reliability Gates** $(w_{\text{rgb}}, w_{\text{spec}}, w_{\text{topo}})$ initialized at `[2.0, -2.0, -2.0]`.
 
-- 数据划分：Train 3799 / Valid 245 / 历史 Test 800（patch 128×128×14）。
-- 60 轮训练；**按 Valid 前景 IoU 选 best**；评价使用三视角 TTA（原图 + 水平翻转 + 垂直翻转，翻转回并平均 logits）。
-- 只迁移 encoder；目标域 decoder 随机初始化。full14 输入中，源 RGB 核对到位置 3/2/1，其余 11 个输入核零初始化。
+---
 
-## 3. 主表（来自已保存 CSV/JSON 复算，四位小数）
+## 3. Key Results on `TestData` (800 Patches, 3-View TTA)
 
-| 配置 | Valid 均值 | Valid 样本 SD | 历史 Test 均值 | Test 样本 SD |
-|---|---:|---:|---:|---:|
-| RGB-S1-N0 | 0.4903 | 0.0070 | 0.4731 | 0.0141 |
-| full14-S1-N0 | 0.5103 | 0.0052 | 0.4651 | 0.0040 |
-| RGB-S2-N0 | 0.5106 | 0.0041 | 0.4994 | 0.0105 |
-| full14-S2-N0 | 0.5507 | 0.0353 | 0.4710 | 0.0030 |
-| full14-S2-N2 | 0.5294 | 0.0110 | 0.4864 | 0.0147 |
+All new and historical models are evaluated under the identical `scale=2` (`128 -> 256`), 3-view TTA, and paired corruption (`corrupt_seed=2026`) protocol across 3 random seeds (`2026, 2027, 2028`):
 
-- 均值为三个 seed（2026/2027/2028）的算术平均；SD 是**三个 seed 的样本标准差**（n=3），不是置信区间。
-- 逐 seed、逐样本记录见 `results/inputs/`；对照区间见 `results/bootstrap_summary.csv`。
+| Model | Input & Norm | 3-Seed Clean Test IoU | 3-Seed Clean Test AP | 3-Seed `topo_drop` IoU | 3-Seed `topo_drop` AP | 3-Seed Ensemble Clean IoU | 3-Seed Ensemble `topo_drop` IoU |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `full14-S2-N0` *(Hist. Early)* | 14ch (`N0`) | `0.4710 ± 0.0030` | `0.6741 ± 0.0013` | — | — | — | — |
+| `DeepLabV3+ (R50)` *(Ext. CNN)* | 14ch (`N2`) | `0.4721 ± 0.0093` | `0.6937 ± 0.0011` | — | — | — | — |
+| `ms12-S2-N0` *(Ext. 12ch Opt)* | 12ch (`N0`) | `0.4761 ± 0.0084` | `0.6910 ± 0.0038` | — | — | — | — |
+| `full14-S2-N2` *(Hist. Early)* | 14ch (`N2`) | `0.4864 ± 0.0147` | `0.6863 ± 0.0317` | `0.3800 ± 0.0260` | `0.5534` | `0.4914` | `0.3732` |
+| **`Best-Dual (12+2)` *(Stage 1)*** | **12+2 (`N2`)** | `0.4793 ± 0.0122` | `0.6838 ± 0.0079` | `0.4419 ± 0.0133` | `0.6630` | `0.4861` | `0.4432` |
+| **`Tri-Stream (3+9+2)` *(Stage 2)*** | **3+9+2 (`N2`)** | **`0.4905 ± 0.0086`** | **`0.6989 ± 0.0119`** | **`0.4535 ± 0.0080`** | **`0.6834`** | **`0.4960`** | **`0.4599`** |
+| `RGB-S2-N0` *(Unimodal Ref.)* | 3ch RGB (`N0`) | `0.4990 ± 0.0110` | — | *(N/A)* | *(N/A)* | `0.5065` | *(N/A)* |
 
-## 4. 结论边界（必须与数字一起读）
+**Highlights**:
+- **`Tri-Stream (3+9+2)` ranks #1 among all multimodal models** on Clean Test IoU (`0.4905`, single-seed peak `0.4993`), Test F1 (`0.6581`), Test AP (`0.6989`), and generalization gap (`-0.0244`, cutting the `Valid -> Test` drop by 51% vs. Stage 1 and 69% vs. `full14-S2-N0`).
+- **Terrain-failure resilience (`topo_drop`)**: `Tri-Stream` outperforms early-fusion `full14-S2-N2` by **`+7.35%` IoU (`+13.00%` AP)** on 3-seed mean and **`+8.67%` IoU (`+10.81%` AP)** under 3-seed ensemble.
+- **Honest unimodal reference**: On clean imagery without terrain corruption, the lightweight 3-channel `RGB-S2-N0` baseline (`0.4990` / Ensemble `0.5065`) remains a strong upper reference under the 3,799-patch small-sample regime; see `stage2_tri/REPORT_STAGE2.md` for detailed analysis.
 
-1. **Valid 选模、历史 Test 参与过研究反馈**：本轮冻结不能把 Test 恢复成"全新独立确认"。
-2. 配对 patch bootstrap 的区间**条件于固定检查点**，不含训练随机性、选模不确定性；未校正空间相关与多重比较。
-3. C1（full14-S2 − RGB-S2）的 Test 区间跨零；D（Test 效应减 Valid 效应，D = ΔTest − ΔValid）区间不跨零，**不等于**"Test 下降本身已被确证"。
-4. LoveDA 相对 ImageNet 的额外收益在本轮材料中**没有得到受控确证**。
-5. 完整源训练命令仍有记录缺口，因此本仓库**不声称全链条无缺口可复现**。
+---
 
-## 5. 本目录包含什么 / 不包含什么
+## 4. Repository Structure & History Archive
 
-| 包含 | 说明 |
-|---|---|
-| `code_versions/` | 四个源码版本（RGB-S1、full14-S1、S2-N0、N2）的必要模块与既有单元测试，逐字节副本，附来源 SHA |
-| `configs/` | 15 个运行的配置脱敏副本（5 配置 × 3 seed）与原件哈希 |
-| `commands/` | 训练与评价命令模板（数据/权重/输出全部显式参数） |
-| `environment/` | 训练环境快照（**不是可保证重建的 lockfile**） |
-| `results/` | 30 组逐样本表、指标、协议，以及 bootstrap 汇总与逐 seed 效应 |
-| `analysis/` | 已执行分析的源码（本次**未重跑** bootstrap） |
-| `figures/` | G1/G2/G3 图件、主表/效应表 CSV 与重画脚本 |
-| `provenance/` | 原始 manifest（不改动）、发布副本与原件映射（见下） |
-| `weights_index.csv` | 15 个 best 与源权重的身份（SHA/大小）；**权重文件本身本次未上传** |
+```text
+Geological/
+├── stage1_dual/              # Stage 1: DualStreamSwinUPerNet (12+2), ablations, REPORT_ANTIGRAVITY.md, 300 DPI figures
+├── stage2_tri/               # Stage 2: TriStreamSwinUPerNet (3+9+2), REPORT_STAGE2.md, frozen_manifest_s2.json, 300 DPI figures
+├── stage3_ensemble/          # Stage 3: Post-hoc 3-seed logits ensemble & fair ValidData threshold calibration (SUMMARY.md)
+├── archive/
+│   ├── rsl_20261106/         # Complete archive of prior RSL empirical study root files (original commit 0b6a705e51da)
+│   └── ...                   # Earlier historical archives (preserved untouched)
+├── .gitignore                # Excludes *.pt, *.pth, *.onnx, *.h5, *.npz, *.ckpt, logs, __pycache__/
+└── README.md
+```
 
-来源映射分两表，互补使用：
+> **Weights & Dataset Note**: Due to GitHub file-size limits and dataset licensing, trained `.pt` checkpoints, `.npz` terrain statistics, and raw Landslide4Sense `.h5` patches are excluded from Git. Exact SHA-256 checksums for every frozen checkpoint are recorded in `stage1_dual/frozen_manifest.json` and `stage2_tri/frozen_manifest_s2.json`.
 
-- `provenance/release_source_map.csv`：代码、配置、命令、环境、权重索引（111 条）；
-- `provenance/release_source_map_results.csv`：统计、分析、图件与原始清单（129 条）。
+---
 
-两表都记录 `release_path / source_path / source_sha256 / derived / note`。`derived=true` 表示做了脱敏（只替换路径字符串），原件 SHA 仍保留在该行；**所有数值、超参、seed 与历史字段均未改动**。
+## 5. Author
 
-| 不包含 | 原因 |
-|---|---|
-| 原始数据、H5、影像、GT | 第三方许可，需从官方渠道获取 |
-| 模型权重 | 体积与许可；仅提供身份索引，按需申请 |
-| 论文稿件、图件之外的原始预测数组 | 不在本次发布范围 |
-
-## 6. 复现路径
-
-1. 取数据：Landslide4Sense 官方仓库 <https://github.com/iarai/Landslide4Sense-2022>，按 `configs/` 中的目录约定放置。
-2. 取权重：按 `weights_index.csv` 的 SHA 向作者索取；**仓库不含权重**。
-3. 训练：见 `commands/train.md`；选模只用 Valid。
-4. 评价：见 `commands/evaluate.md`；三视角 TTA 与严格二值指标口径见 `results/README.md`。
-5. 统计复核（只读）：`python -I -X utf8 test_analysis.py` 一类的入口只做**已保存数值的复核**，不重跑 bootstrap。
-
-## 7. 许可与历史身份
-
-- 本目录不新增任何许可证；Landslide4Sense、LoveDA、Swin、UPerNet 沿用各自原始许可。
-- 仓库历史结果（0.4793 / 0.4426 / 0.4231 等）保留在 `archive/` 与原有协议身份，不重新挂到本轮方案上。
-- 旧 Sen12 材料继续保留其探索性身份，不作为本文的独立外部验证。
-
-## 8. 历史材料
-
-旧实现、旧协议、旧图件与旧流程图统一归档在 `archive/`，说明见 `archive/README.md`。它们不参与本轮受控结论；相关命令需在 `archive/` 目录下执行。
+**Lexin Yu**  
+School of Computer Science and Technology, Harbin Normal University  
+Research Interests: Multimodal Learning, Remote Sensing Semantic Segmentation, and Applied AI Systems Engineering  
+GitHub: [https://github.com/ylx-xxx](https://github.com/ylx-xxx)

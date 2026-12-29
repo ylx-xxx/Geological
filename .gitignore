@@ -20,3 +20,9 @@ paper_draft/
 *.log
 *.out
 *.synctex.gz
+
+# Exclude weights, datasets, logs, and caches
+*.h5
+*.npz
+events.out.tfevents*
+

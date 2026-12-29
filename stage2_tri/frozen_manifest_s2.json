@@ -1,0 +1,24 @@
+{
+  "frozen_at_utc": "2026-12-29T20:24:08.180593+00:00",
+  "stage": "stage2_diagnostic_refinement_tri_stream_3_9_2",
+  "selection_rule": "ema_best.pt (pre-locked prior to training and any test evaluation)",
+  "models": {
+    "tri_stream_3_9_2": {
+      "2026": {
+        "path": "/autodl-fs/data/l4s_stage2_exp_runs/tri_stream_s2026/ema_best.pt",
+        "sha256": "b1f6ac234e0abdc18316f34ff6274a9364b80139fd475198a6abf0ca63a3fe38",
+        "adapter": "tri"
+      },
+      "2027": {
+        "path": "/autodl-fs/data/l4s_stage2_exp_runs/tri_stream_s2027/ema_best.pt",
+        "sha256": "3108adf30d6eec0e15d649cd9087c00b95eb569073ad81c1edded69f27e3f09b",
+        "adapter": "tri"
+      },
+      "2028": {
+        "path": "/autodl-fs/data/l4s_stage2_exp_runs/tri_stream_s2028/ema_best.pt",
+        "sha256": "9a7724752bead6280170d0cae84270d8e453c87d954d9c30ced00cc4ac0dd2c8",
+        "adapter": "tri"
+      }
+    }
+  }
+}
